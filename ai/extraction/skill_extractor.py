@@ -18,8 +18,8 @@ SKILL_KEYWORDS = {
     "Python": ["python", "python3"],
     "Java": ["java"],
     "JavaScript": ["javascript"],
-    "TypeScript": ["typescript", "ts"],
-    "C": ["c"],
+    "TypeScript": ["typescript"],
+    "C": [],
     "C++": ["c++"],
     "C#": ["c#"],
 
@@ -32,7 +32,7 @@ SKILL_KEYWORDS = {
     "Flask": ["flask"],
     "Spring Boot": ["spring boot"],
     "Node.js": ["node.js", "nodejs"],
-    "Express.js": ["express.js", "express"],
+    "Express.js": ["express.js"],
 
     # Frontend
     "HTML": ["html", "html5"],
@@ -48,7 +48,7 @@ SKILL_KEYWORDS = {
     "Redis": ["redis"],
 
     # AI / ML
-    "Machine Learning": ["machine learning", "ml"],
+    "Machine Learning": ["machine learning"],
     "Deep Learning": ["deep learning"],
     "TensorFlow": ["tensorflow"],
     "PyTorch": ["pytorch"],
@@ -84,45 +84,75 @@ class LLMClient(Protocol):
         ...
 
 
+def _contains_keyword(text: str, keyword: str) -> bool:
+    """Match a keyword without matching it inside another word."""
+
+    pattern = (
+        r"(?<![a-zA-Z0-9])"
+        + re.escape(keyword)
+        + r"(?![a-zA-Z0-9+#])"
+    )
+
+    return re.search(pattern, text, re.IGNORECASE) is not None
+
+
 def extract_skills_from_rules(text: str) -> List[str]:
     """Extract known skills using deterministic keyword matching."""
 
     if not isinstance(text, str) or not text.strip():
         return []
 
-    text = text.lower()
     found_skills = []
 
     for skill, keywords in SKILL_KEYWORDS.items():
         for keyword in keywords:
-
-            if keyword in {"c", "ts", "ml"}:
-                pattern = (
-                    r"(?<![a-zA-Z0-9])"
-                    + re.escape(keyword)
-                    + r"(?![a-zA-Z0-9+#])"
-                )
-            else:
-                pattern = (
-                    r"(?<![a-zA-Z0-9])"
-                    + re.escape(keyword)
-                    + r"(?![a-zA-Z0-9])"
-                )
-
-            if re.search(pattern, text):
+            if _contains_keyword(text, keyword):
                 found_skills.append(skill)
                 break
+
+    # Detect C only when programming-language context is clear.
+    if (
+        re.search(
+            r"\bC\s*(?:,|/)\s*(?:C\+\+|C#)",
+            text,
+            re.IGNORECASE,
+        )
+        or re.search(
+            r"\bC\s+(?:programming|language|developer)\b",
+            text,
+            re.IGNORECASE,
+        )
+    ):
+        if "C" not in found_skills:
+            found_skills.insert(0, "C")
 
     return found_skills
 
 
-def _get_rule_confidence(skills: List[str]) -> float:
-    """Return a simple confidence estimate for rule-based extraction."""
+def _get_rule_confidence(text: str, skills: List[str]) -> float:
+    """
+    Calculate coverage of known skills mentioned in the text.
 
-    if skills:
-        return 0.8
+    This measures known-skill detection coverage, not completeness
+    across unknown technologies.
+    """
 
-    return 0.0
+    if not isinstance(text, str) or not text.strip():
+        return 1.0
+
+    mentioned_skills = set()
+
+    for skill in SKILL_KEYWORDS:
+        if _is_skill_mentioned(skill, text):
+            mentioned_skills.add(skill)
+
+    if not mentioned_skills:
+        return 1.0
+
+    detected_skills = set(skills)
+    correctly_detected = mentioned_skills.intersection(detected_skills)
+
+    return len(correctly_detected) / len(mentioned_skills)
 
 
 _AI_PROMPT = """
@@ -138,7 +168,8 @@ Return ONLY valid JSON in this format:
 Rules:
 1. Return only skills explicitly mentioned in the job description.
 2. Use canonical names for skills in the provided list.
-3. For other explicitly mentioned technical skills, return their standard technology names.
+3. For other explicitly mentioned technical skills,
+   return their standard technology names.
 4. Do not return duplicate skills.
 5. Do not invent skills.
 6. Ignore non-technical skills.
@@ -149,6 +180,50 @@ Allowed skills:
 Job description:
 {text}
 """
+
+
+def _is_skill_mentioned(skill: str, text: str) -> bool:
+    """
+    Check whether an AI-generated skill is explicitly mentioned.
+    Handle C separately because it is also a common English letter.
+    """
+
+    if not isinstance(skill, str) or not isinstance(text, str):
+        return False
+
+    skill = skill.strip()
+
+    if not skill:
+        return False
+
+    # C requires clear programming-language context.
+    if skill.lower() == "c":
+        return bool(
+            re.search(
+                r"\bC\s*(?:,|/)\s*(?:C\+\+|C#)",
+                text,
+                re.IGNORECASE,
+            )
+            or re.search(
+                r"\bC\s+(?:programming|language|developer)\b",
+                text,
+                re.IGNORECASE,
+            )
+        )
+
+    candidates = [skill]
+
+    for canonical, aliases in SKILL_KEYWORDS.items():
+        all_names = [canonical] + aliases
+
+        if skill.lower() in [name.lower() for name in all_names]:
+            candidates = aliases or [canonical]
+            break
+
+    return any(
+        _contains_keyword(text, candidate)
+        for candidate in candidates
+    )
 
 
 def _parse_with_ai(
@@ -185,13 +260,18 @@ def _parse_with_ai(
             if not skill:
                 continue
 
+            # Reject skills not grounded in the job description.
+            if not _is_skill_mentioned(skill, text):
+                continue
+
             canonical = None
 
             for name, keywords in SKILL_KEYWORDS.items():
-                if (
-                    skill.lower() == name.lower()
-                    or skill.lower() in keywords
-                ):
+                all_names = [name] + keywords
+
+                if skill.lower() in [
+                    keyword.lower() for keyword in all_names
+                ]:
                     canonical = name
                     break
 
@@ -214,25 +294,39 @@ def extract_skills(
     threshold: float = CONFIDENCE_THRESHOLD,
 ) -> List[str]:
     """
-    Extract technical skills using rules first and optional AI fallback.
+    Extract technical skills using rules and optional AI fallback.
+
+    AI can discover explicitly mentioned technologies outside the
+    known-skill dictionary.
     """
 
-    # Step 1: Rule-based extraction.
+    # Step 1: Extract known skills using rules.
     rules = extract_skills_from_rules(text)
 
-    # Step 2: Calculate confidence.
-    confidence = _get_rule_confidence(rules)
+    # Step 2: Calculate how completely rules detected known skills.
+    confidence = _get_rule_confidence(text, rules)
 
-    # Step 3: Skip AI when rules are confident or AI is unavailable.
-    if confidence >= threshold or not use_ai or client is None:
+    # Step 3: Return rules when AI is disabled or unavailable.
+    if not use_ai or client is None:
         return rules
 
-    # Step 4: Try AI fallback.
+    # Step 4: Run AI to discover explicitly mentioned skills.
     ai_skills = _parse_with_ai(text, client)
 
-    # Step 5: Preserve rule results if AI fails.
     if ai_skills is None:
         return rules
+
+    # Step 5: When confidence is high, use AI only for unknown skills.
+    if confidence >= threshold:
+        known_skills = {
+            skill.lower() for skill in SKILL_KEYWORDS
+        }
+
+        ai_skills = [
+            skill
+            for skill in ai_skills
+            if skill.lower() not in known_skills
+        ]
 
     # Step 6: Combine results without duplicates.
     return list(dict.fromkeys(rules + ai_skills))

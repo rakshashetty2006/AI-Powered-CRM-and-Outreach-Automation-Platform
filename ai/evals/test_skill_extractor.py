@@ -2,6 +2,7 @@
 import pytest
 
 from ai.extraction.skill_extractor import (
+    _get_rule_confidence,
     extract_skills_from_rules,
     extract_skills,
 )
@@ -127,11 +128,11 @@ def test_ai_fallback_extracts_unknown_skill():
         client=client,
     )
 
-    assert result == ["Rust", "Python"]
+    assert result == ["Rust"]
     assert client.calls == 1
 
 
-def test_ai_skipped_when_rules_are_confident():
+def test_ai_runs_when_rule_extraction_may_be_incomplete():
     client = MockClient({"skills": ["Python"]})
 
     result = extract_skills(
@@ -141,7 +142,7 @@ def test_ai_skipped_when_rules_are_confident():
     )
 
     assert result == ["Python"]
-    assert client.calls == 0
+    assert client.calls == 1
 
 
 def test_ai_disabled_by_default():
@@ -188,7 +189,7 @@ def test_ai_removes_duplicate_skills():
     })
 
     result = extract_skills(
-        "We need a Rust developer",
+        "We need a Python and Rust developer",
         use_ai=True,
         client=client,
     )
@@ -229,4 +230,131 @@ def test_ai_ignores_non_string_skills():
         client=client,
     )
 
-    assert result == ["Rust", "Python"]
+    assert result == ["Rust"]
+
+
+def test_ai_rejects_skills_not_mentioned_in_job_description():
+    client = MockClient({"skills": ["Rust", "Python", "Django"]})
+
+    result = extract_skills(
+        "We need a Rust developer",
+        use_ai=True,
+        client=client,
+    )
+
+    assert result == ["Rust"]
+
+
+def test_ai_accepts_unknown_skill_when_mentioned():
+    client = MockClient({"skills": ["Rust"]})
+
+    result = extract_skills(
+        "We need a Rust developer",
+        use_ai=True,
+        client=client,
+    )
+
+    assert result == ["Rust"]
+
+
+def test_does_not_detect_common_word_express():
+    result = extract_skills_from_rules(
+        "Please express your ideas clearly."
+    )
+
+    assert result == []
+
+
+def test_does_not_detect_short_aliases_ts_and_ml():
+    result = extract_skills_from_rules(
+        "We need TS and ML experience."
+    )
+
+    assert result == []
+
+
+def test_detects_typescript_without_short_alias():
+    result = extract_skills_from_rules(
+        "We need a TypeScript developer."
+    )
+
+    assert result == ["TypeScript"]
+
+
+def test_detects_machine_learning_without_short_alias():
+    result = extract_skills_from_rules(
+        "Experience in Machine Learning is required."
+    )
+
+    assert result == ["Machine Learning"]
+
+
+def test_does_not_detect_c_in_normal_english_text():
+    result = extract_skills_from_rules(
+        "We need good communication and teamwork skills."
+    )
+
+    assert result == []
+
+
+def test_detects_c_in_programming_language_list():
+    result = extract_skills_from_rules(
+        "C, C++ and C# programming experience required."
+    )
+
+    assert result == ["C", "C++", "C#"]
+
+
+def test_rule_confidence_handles_partially_detected_skills():
+    confidence = _get_rule_confidence(
+        "Python, Django and React experience required.",
+        ["Python", "Django"],
+    )
+
+    assert confidence == pytest.approx(2 / 3)
+
+
+def test_rule_confidence_is_one_when_no_known_skills_are_mentioned():
+    confidence = _get_rule_confidence(
+        "We need a motivated team player.",
+        [],
+    )
+
+    assert confidence == 1.0
+
+
+def test_ai_rejects_c_when_only_ordinary_english_letter_is_present():
+    client = MockClient({"skills": ["C"]})
+
+    result = extract_skills(
+        "We need good communication and teamwork skills.",
+        use_ai=True,
+        client=client,
+    )
+
+    assert result == []
+
+
+def test_ai_accepts_c_when_programming_language_is_explicit():
+    client = MockClient({"skills": ["C"]})
+
+    result = extract_skills(
+        "Experience in C programming is required.",
+        use_ai=True,
+        client=client,
+    )
+
+    assert result == ["C"]
+
+
+def test_ai_discovers_unknown_skill_even_when_known_coverage_is_high():
+    client = MockClient({"skills": ["Python", "Rust"]})
+
+    result = extract_skills(
+        "Python and Rust experience required.",
+        use_ai=True,
+        client=client,
+    )
+
+    assert result == ["Python", "Rust"]
+    assert client.calls == 1
