@@ -1,4 +1,4 @@
-# AI Engineering Guide (Gemini Flash & Evaluation)
+﻿# AI Engineering Guide (Gemini Flash & Evaluation)
 
 Welcome to the AI engineering team!
 The `ai/` module is an isolated Python package imported by the backend. It handles LLM prompt compilation, structured drafting, output validation, prompt-injection defense, and automated error diagnostics.
@@ -17,34 +17,35 @@ The `ai/` module is an isolated Python package imported by the backend. It handl
 
 ```
 ai/
-├── README.md
-├── __init__.py
-├── config.py              # Reads GEMINI_API_KEY, GEMINI_MODEL, GEMINI_MOCK_MODE
-├── gemini_client.py       # Wrapper with timeout, backoff, retry, and mock mode
-├── prompts/
-│   ├── __init__.py        # Version registry (load_prompt)
-│   ├── CHANGELOG.md       # Version history
-│   ├── email_draft_v1.md  # Core verified-facts prompt template
-│   ├── tone_hr.md         # Recruiter tone guidelines
-│   ├── tone_tpo.md        # College placement officer tone guidelines
-│   └── tone_founder.md    # Startup founder tone guidelines
-├── schemas/
-│   └── draft_output.py    # Pydantic model mirroring contracts/ai-schemas/draft_output.json
-├── validators/
-│   ├── fact_check.py      # Validates every claim maps to an input fact_id
-│   ├── safety_checks.py   # Length, spammy words, opt-out check
-│   ├── injection_guard.py # Detects prompt injection in scraped text
-│   └── output_guard.py    # Retries once on invalid schema, else flags needs_review
-├── extraction/
-│   ├── experience_parser.py # Regex + fallback extractor for years of experience
-│   ├── category_classifier.py
-│   └── company_matcher.py # Fuzzy duplicate proposer (never auto-merges)
-├── diagnosis/
-│   ├── error_diagnoser.py # Analyzes stack trace & payload to find root cause
-│   ├── selector_suggester.py
-│   └── payload_fixer.py
-├── fixtures/              # Sample job and company data for offline development
-└── evals/                 # Prompt evaluation scripts and CI benchmark suite
+|-- README.md
+|-- __init__.py
+|-- config.py              # Reads GEMINI_API_KEY, GEMINI_MODEL, GEMINI_MOCK_MODE
+|-- gemini_client.py       # Wrapper with timeout, backoff, retry, and mock mode
+|-- prompts/
+|   |-- __init__.py        # Prompt loader (load_prompt)
+|   |-- CHANGELOG.md       # Version history
+|   |-- email_draft_v1.md  # Core verified-facts prompt template
+|   |-- tone_hr.md         # Recruiter tone guidelines
+|   |-- tone_tpo.md        # College placement officer tone guidelines
+|   |-- tone_founder.md    # Startup founder tone guidelines
+|   \-- error_diagnosis_v1.md # Error diagnosis prompt template
+|-- schemas/
+|   \-- draft_output.py    # Pydantic model mirroring contracts/ai-schemas/draft_output.json
+|-- validators/
+|   |-- fact_check.py      # Validates every claim maps to an input fact_id
+|   |-- safety_checks.py   # Length, spammy words, opt-out check
+|   |-- injection_guard.py # Detects prompt injection in scraped text
+|   \-- output_guard.py    # Retries once on invalid schema, else flags needs_review
+|-- extraction/
+|   |-- experience_parser.py # Regex + fallback extractor for years of experience
+|   |-- category_classifier.py
+|   \-- company_matcher.py # Fuzzy duplicate proposer (never auto-merges)
+|-- diagnosis/
+|   |-- error_diagnoser.py # Analyzes stack trace & payload to find root cause
+|   |-- selector_suggester.py
+|   \-- payload_fixer.py
+|-- fixtures/              # Sample job and company data for offline development
+\-- evals/                 # Prompt evaluation scripts and CI benchmark suite
 ```
 
 ---
@@ -145,6 +146,8 @@ The loader uses the `version` argument to select the file. It does not automatic
 
 When adding a new prompt version, check that the filename, loader argument, changelog, and documented release version are consistent. If a requested prompt file does not exist, `load_prompt()` raises `FileNotFoundError`.
 
+---
+
 ### 6.2 HR Tone Variant — Corporate Recruiters (AI-11)
 
 - **Template name:** HR Tone Guidelines
@@ -223,10 +226,9 @@ Generates energetic, direct, peer-to-peer outreach emails to startup founders an
 3. Verify output adheres to the 80–150 word limit.
 
 ---
-
 ### 6.5 Prompt Inventory and Scope (AI-21)
 
-All prompt templates in `ai/prompts/` are fully active and documented:
+The following prompt templates are documented in this guide:
 
 | Prompt File | Category | Target Audience | Active Version |
 |---|---|---|---|
@@ -321,3 +323,134 @@ summary = client.usage_summary()
 ```
 
 Tests: `GEMINI_MOCK_MODE=true pytest -v ai/evals/test_usage.py` (17 passed, as reported for this task).
+
+---
+
+## 10. WorkIndia Scraper and Ingest Contract (BE-64)
+
+### Purpose
+
+The WorkIndia scraper is intended to collect job and employment opportunity listings from WorkIndia and prepare normalized records for backend ingestion.
+
+### Ingest API Contract
+
+The scraper ingestion endpoint is defined in `contracts/openapi.yaml`:
+
+- **Method:** POST
+- **Endpoint:** `/webhooks/scraper-ingest`
+- **Authentication:** Required `X-Scraper-Secret` header.
+- **Request format:** JSON
+- **Required request fields:** `source_id` and `items`.
+- **Maximum batch size:** 200 records.
+
+Each item in `items` must follow the `RawScraperLead` schema.
+
+### Normalized Record Schema
+
+Required fields:
+
+| Field | Type | Description |
+|---|---|---|
+| `company_name` | string | Company or employer name |
+| `title` | string | Job or opportunity title |
+| `source_identifier` | string | Unique identifier from the source |
+| `source_url` | string | Original listing URL |
+
+Optional fields:
+
+| Field | Type | Description |
+|---|---|---|
+| `description` | string | Opportunity description |
+| `experience_text` | string | Experience requirement as text |
+| `salary_text` | string | Salary information as text |
+| `location` | string | Job location |
+| `opportunity_type` | string | Opportunity category |
+| `published_at` | string | Publication date or timestamp as provided by the source |
+
+### WorkIndia Field Mapping
+
+The following table describes the proposed semantic mapping from WorkIndia listing information to the target `RawScraperLead` fields. These are not verified source selectors or confirmed fields from an implemented scraper.
+
+| WorkIndia listing information | Target field | Required |
+|---|---|---|
+| Employer or company name | `company_name` | Yes |
+| Job title | `title` | Yes |
+| Job description | `description` | No |
+| Experience requirement | `experience_text` | No |
+| Salary details | `salary_text` | No |
+| Job location | `location` | No |
+| Opportunity category | `opportunity_type` | No |
+| Stable listing identifier | `source_identifier` | Yes |
+| Original listing URL | `source_url` | Yes |
+| Publication date or timestamp | `published_at` | No |
+
+Actual WorkIndia source field names and selectors must be verified when the scraper is implemented.
+
+### Example Request Structure
+
+```json
+{
+  "source_id": "workindia",
+  "items": [
+    {
+      "company_name": "Example Company",
+      "title": "Python Developer",
+      "description": "Python development opportunity",
+      "experience_text": "0-2 years",
+      "salary_text": "As specified in the listing",
+      "location": "India",
+      "opportunity_type": "job",
+      "source_identifier": "workindia-listing-id",
+      "source_url": "https://example.com/listing",
+      "published_at": "2026-12-10"
+    }
+  ]
+}
+
+```
+This is an illustrative payload, not a record retrieved from WorkIndia.
+
+### Ingestion Response
+
+The API references the `IngestResult` schema:
+
+- `inserted`: Number of newly inserted records.
+- `updated`: Number of updated records.
+- `skipped`: Number of skipped records.
+- `rejected`: Number of rejected records.
+
+### API Error Responses
+
+The scraper-ingest operation in `contracts/openapi.yaml` currently declares only the `200` success response, which references `IngestResult`. It does not declare specific error status codes or reference the reusable `ErrorResponse` schema.
+
+The reusable `ErrorResponse` schema defines:
+
+| Field | Type | Required |
+|---|---|---|
+| `status` | integer | Yes |
+| `code` | string | Yes |
+| `message` | string | Yes |
+| `correlation_id` | string | No |
+
+Specific error status codes and response examples cannot be documented as part of this endpoint contract until they are defined in the OpenAPI operation.
+
+### Safe Modification Procedures
+
+1. Preserve all four required `RawScraperLead` fields.
+2. Keep optional fields consistent with the OpenAPI schema.
+3. Use the original listing URL as `source_url`.
+4. Use a stable source-specific value for `source_identifier`.
+5. Do not send more than 200 records in one request.
+6. Never expose the scraper secret in source code or logs.
+7. Verify records against `contracts/openapi.yaml` before ingestion.
+8. Test changes with sample data before using live listings.
+
+### Implementation Status and Limitation
+
+The OpenAPI contract defines the expected scraper ingestion format. However, the WorkIndia scraper implementation is not currently present in `automation/scrapers/sources/`.
+
+The existing normalizer utilities provide individual helpers for experience, salary, and location. They do not implement a complete WorkIndia scraper or validate a complete record against `RawScraperLead`.
+
+The example above documents the expected contract. Actual WorkIndia scraping, field mapping, normalization, and ingestion must be implemented and tested before claiming that the scraper returns contract-compliant records.
+
+The `RawScraperLead` schema does not define a confidence field. Any confidence score must be handled separately according to its relevant classification or evaluation contract.
