@@ -32,6 +32,7 @@ from typing import Dict, List, Optional, Tuple, Type
 import psycopg
 
 from automation.scrapers.base import BaseScraper
+from automation.scrapers.sources.hackerearth import HackerEarthScraper
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,7 @@ _SCRAPER_CLASS_MAP: Dict[str, Optional[Type[BaseScraper]]] = {
     "hackathons": None,    # BE-30
     "college_tpo": None,   # BE-31
     "startups": None,      # BE-32
+    "hackerearth": HackerEarthScraper  # BE-78
 }
 
 
