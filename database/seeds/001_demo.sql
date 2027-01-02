@@ -1,4 +1,4 @@
--- Seed Data: 001_demo.sql
+Seed Data: 001_demo.sql
 -- Demo seed records for testing and offline development
 -- Safe to run multiple times (idempotent ON CONFLICT clauses)
 
@@ -39,7 +39,9 @@ INSERT INTO sources (id, name, base_url, is_enabled, permitted_use_note, status)
     ('shine', 'Shine Freshers', 'https://www.shine.com', false, 'Public directory pending review', 'healthy'),
     ('hackathons', 'Devpost & Unstop', 'https://unstop.com', true, 'Student hackathon competitions', 'healthy'),
     ('college_tpo', 'TPO Public Directories', 'https://colleges.example.edu', true, 'Official college placement contacts', 'healthy'),
-    ('startups', 'YCombinator Workatastartup', 'https://workatastartup.com', true, 'Early stage founder hiring', 'healthy')
+    ('startups', 'YCombinator Workatastartup', 'https://workatastartup.com', true, 'Early stage founder hiring', 'healthy'),
+    ('github_hiring', 'GitHub Hiring Repos', 'https://github.com', true, 'Public GitHub hiring repositories', 'healthy'),
+('github_hiring', 'GitHub Hiring', 'https://github.com', true, 'GitHub engineering and startup hiring', 'healthy')
 ON CONFLICT (id) DO NOTHING;
 
 -- 3. Insert Demo Organizations

@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 from automation.scrapers.base import BaseScraper
 
 from automation.scrapers.base import BaseScraper
-
+from automation.scrapers.sources.github_hiring import GitHubHiringScraper
 logger = logging.getLogger(__name__)
 
 
@@ -50,6 +50,7 @@ logger = logging.getLogger(__name__)
 # A key's PRESENCE here is what makes a source "approved/listed".
 # ---------------------------------------------------------------------------
 _SCRAPER_CLASS_MAP: Dict[str, Optional[Type[BaseScraper]]] = {
+    "github_hiring": GitHubHiringScraper,  # BE-90
     "internshala": None,   # BE-25
     "naukri": None,        # BE-26
     "apna": None,          # BE-27
